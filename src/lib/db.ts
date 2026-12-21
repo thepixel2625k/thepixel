@@ -1,0 +1,114 @@
+import Database from "better-sqlite3";
+import path from "node:path";
+import fs from "node:fs";
+
+const dataDir = path.join(process.cwd(), "data");
+const uploadDir = path.join(process.cwd(), "private_uploads");
+fs.mkdirSync(dataDir, { recursive: true });
+fs.mkdirSync(uploadDir, { recursive: true });
+
+export const db = new Database(path.join(dataDir, "pixel.db"));
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    mobile TEXT NOT NULL,
+    email TEXT NOT NULL,
+    address TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    customer_id INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    unit_price INTEGER,
+    product_amount INTEGER,
+    discount_amount INTEGER DEFAULT 0,
+    delivery_amount INTEGER DEFAULT 0,
+    final_amount INTEGER,
+    delivery_method TEXT NOT NULL,
+    delivery_confirmed INTEGER DEFAULT 0,
+    instructions TEXT,
+    transaction_ref TEXT,
+    payment_status TEXT NOT NULL DEFAULT 'Pending',
+    order_status TEXT NOT NULL DEFAULT 'Order Received',
+    internal_notes TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(customer_id) REFERENCES customers(id)
+  );
+  CREATE TABLE IF NOT EXISTS photographs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(order_id) REFERENCES orders(id)
+  );
+  CREATE TABLE IF NOT EXISTS status_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(order_id) REFERENCES orders(id)
+  );
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS email_notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id TEXT,
+    recipient TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+const defaults: Record<string, string> = {
+  businessName: "The Pixel",
+  businessEmail: "thepixel2625k@gmail.com",
+  businessPhone: "+91 6289465600",
+  upiId: "roysnehasis2625@oksbi",
+  regularPrice: "",
+  maxQuantity: "100",
+  pickupAddress: "Configure pickup address in Admin Dashboard",
+  pickupInstructions: "Please contact The Pixel before visiting.",
+  localDeliveryCharge: "",
+};
+
+const setSetting = db.prepare(
+  "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"
+);
+for (const [key, value] of Object.entries(defaults)) setSetting.run(key, value);
+
+export function getSettings() {
+  const rows = db.prepare("SELECT key, value FROM settings").all() as {
+    key: string;
+    value: string;
+  }[];
+  return Object.fromEntries(rows.map((row) => [row.key, row.value]));
+}
+
+export function setSettings(values: Record<string, string>) {
+  const update = db.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  );
+  const transaction = db.transaction(() =>
+    Object.entries(values).forEach(([key, value]) => update.run(key, value))
+  );
+  transaction();
+}
+
+export { uploadDir };

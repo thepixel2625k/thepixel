@@ -1,69 +1,333 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { jsPDF } from "jspdf";
+import {
+  ArrowRight, Camera, Check, ChevronDown, Copy, Heart, Minus,
+  Package, Phone, Plus, ShieldCheck, ShoppingBag, Truck, Upload, X,
+} from "lucide-react";
+
+type Photo = { id: string; file: File; url: string };
+
+const deliveryNames = {
+  pickup: "Self Pickup",
+  local: "Nearby / Adjoining Areas",
+  agency: "Delivery Agency",
+};
 
 export default function Home() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [quantity, setQuantity] = useState(1);
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const [delivery, setDelivery] = useState<"pickup" | "local" | "agency">("pickup");
+  const [localConfirmed, setLocalConfirmed] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  const [qr, setQr] = useState("");
+  const [toast, setToast] = useState("");
+  const [processing, setProcessing] = useState(false);
+  const [orderId, setOrderId] = useState("");
+  const [customer, setCustomer] = useState({
+    name: "", mobile: "", email: "", address: "",
+  });
+  const [transactionRef, setTransactionRef] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch("/api/settings").then((r) => r.json()).then(setSettings).catch(() => {});
+  }, []);
+
+  const unitPrice = Number(settings.regularPrice || 0);
+  const maxQuantity = Number(settings.maxQuantity || 100);
+  const deliveryAmount =
+    delivery === "local" ? Number(settings.localDeliveryCharge || 0) : 0;
+  const productAmount = unitPrice * quantity;
+  const finalAmount = productAmount + deliveryAmount;
+
+  useEffect(() => {
+    if (!settings.upiId) return;
+    const params = new URLSearchParams({
+      pa: settings.upiId,
+      pn: settings.businessName || "The Pixel",
+      cu: "INR",
+    });
+    if (finalAmount > 0) params.set("am", finalAmount.toFixed(2));
+    QRCode.toDataURL(`upi://pay?${params.toString()}`, {
+      width: 240, margin: 1, color: { dark: "#2f2925", light: "#fffaf4" },
+    }).then(setQr).catch(() => setQr(""));
+  }, [settings, finalAmount]);
+
+  function notify(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 3000);
+  }
+
+  function addPhotos(files: FileList | null) {
+    if (!files) return;
+    const additions = Array.from(files).filter((file) => {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        notify("Please upload JPG, PNG or WEBP photographs.");
+        return false;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        notify("A photograph exceeds the 10 MB limit.");
+        return false;
+      }
+      return true;
+    });
+    setPhotos((current) => [
+      ...current,
+      ...additions.map((file) => ({
+        id: crypto.randomUUID(),
+        file,
+        url: URL.createObjectURL(file),
+      })),
+    ]);
+    if (additions.length) notify("Photograph uploaded successfully!");
+  }
+
+  function removePhoto(id: string) {
+    setPhotos((current) => {
+      const photo = current.find((item) => item.id === id);
+      if (photo) URL.revokeObjectURL(photo.url);
+      return current.filter((item) => item.id !== id);
+    });
+    notify("Photograph removed.");
+  }
+
+  async function submitOrder() {
+    if (!customer.name || !customer.mobile || !customer.email || !customer.address) {
+      notify("Please complete all required customer details.");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(customer.mobile.replace(/\D/g, "").slice(-10))) {
+      notify("Please enter a valid mobile number.");
+      return;
+    }
+    if (photos.length === 0) {
+      notify("Please upload at least one photograph.");
+      return;
+    }
+    if (delivery === "local" && !localConfirmed) {
+      notify("Please confirm local delivery availability.");
+      return;
+    }
+    setProcessing(true);
+    notify("Processing Your Order...");
+    const form = new FormData();
+    Object.entries(customer).forEach(([key, value]) => form.set(key, value));
+    form.set("quantity", String(quantity));
+    form.set("deliveryMethod", delivery);
+    form.set("localConfirmed", String(localConfirmed));
+    form.set("instructions", instructions);
+    form.set("transactionRef", transactionRef);
+    form.set("idempotencyKey", orderId);
+    photos.forEach((photo) => form.append("photographs", photo.file));
+    try {
+      const response = await fetch("/api/orders", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Something went wrong.");
+      setOrderId(data.orderId);
+      document.getElementById("confirmation")?.scrollIntoView({ behavior: "smooth" });
+      notify("Your order has been received successfully!");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    } finally {
+      setProcessing(false);
+    }
+  }
+
+  function downloadReceipt() {
+    if (!orderId) return;
+    const pdf = new jsPDF();
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(20);
+    pdf.text("THE PIXEL", 20, 24);
+    pdf.setFontSize(11);
+    pdf.setFont("helvetica", "normal");
+    pdf.text(`Order ID: ${orderId}`, 20, 38);
+    pdf.text(`Customer: ${customer.name}`, 20, 48);
+    pdf.text(`Mobile: ${customer.mobile}`, 20, 58);
+    pdf.text(`Email: ${customer.email}`, 20, 68);
+    pdf.text(`Quantity: ${quantity}`, 20, 78);
+    pdf.text(`Photographs: ${photos.length}`, 20, 88);
+    pdf.text(`Product amount: INR ${productAmount.toFixed(2)}`, 20, 98);
+    pdf.text(`Delivery: ${deliveryNames[delivery]}`, 20, 108);
+    pdf.text(`Final amount: INR ${finalAmount.toFixed(2)}`, 20, 118);
+    pdf.text(`UPI ID: ${settings.upiId || "roysnehasis2625@oksbi"}`, 20, 128);
+    pdf.text("Phone: +91 6289465600", 20, 138);
+    pdf.text("Email: thepixel2625k@gmail.com", 20, 148);
+    pdf.save(`${orderId}-receipt.pdf`);
+  }
+
+  function copyText(text: string, message: string) {
+    navigator.clipboard.writeText(text).then(() => notify(message));
+  }
+
+  const upiIntent = `upi://pay?pa=${encodeURIComponent(settings.upiId || "roysnehasis2625@oksbi")}&pn=${encodeURIComponent(settings.businessName || "The Pixel")}&am=${finalAmount.toFixed(2)}&cu=INR`;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main>
+      {toast && <div className="toast">{toast}</div>}
+      <header className="nav">
+        <a className="brand" href="#top">thepixel<span>.</span></a>
+        <nav>
+          <a href="#products">Products</a>
+          <a href="#customize">Customize</a>
+          <a href="#how">How it works</a>
+          <a href="#contact">Contact</a>
+        </nav>
+        <a className="nav-cta" href="#customize"><ShoppingBag size={17} /> Create yours</a>
+      </header>
+
+      <section className="hero" id="top">
+        <div className="hero-copy">
+          <div className="eyebrow"><Heart size={14} fill="currentColor" /> Made for your moments</div>
+          <h1>Keep Your<br />Moments <em>Close.</em></h1>
+          <p>Your favourite photographs, transformed into beautiful personalized fridge magnets. Make memories visible, every single day.</p>
+          <div className="hero-actions">
+            <a className="primary-button" href="#customize">Create Your Magnets <ArrowRight size={18} /></a>
+            <a className="text-button" href="#how">See how it works</a>
+          </div>
+          <div className="proof"><span><Check size={14} /> 50 × 50 mm</span><span><Check size={14} /> Customized for you</span></div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <div className="hero-art">
+          <div className="orbit orbit-one"></div><div className="orbit orbit-two"></div>
+          <div className="hero-magnet magnet-a" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1519741497674-611481863552?w=500')" }}><span></span></div>
+          <div className="hero-magnet magnet-b" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=500')" }}><span></span></div>
+          <div className="hero-magnet magnet-c" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=500')" }}><span></span></div>
+          <div className="hero-note">Made with love <Heart size={16} fill="#c96f5d" /></div>
         </div>
-      </main>
-    </div>
+      </section>
+
+      <section className="products-section" id="products">
+        <div className="section-heading">
+          <div><span>Our favourite keepsake</span><h2>Little magnets,<br /><em>big memories.</em></h2></div>
+          <p>Premium 50 × 50 mm photo magnets, finished beautifully and made to keep your happiest moments close.</p>
+        </div>
+        <div className="product-grid">
+          <article className="product-card featured">
+            <div className="product-image" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1511895426328-dc8714191300?w=900')" }}>
+              <span>Most loved</span>
+            </div>
+            <div className="product-info"><div><h3>Personalized Photo Magnet</h3><p>50 × 50 mm · Gloss finish</p></div><a href="#customize">Customize <ArrowRight size={16} /></a></div>
+          </article>
+          <article className="promise-card"><Camera size={28} /><h3>Your photo, beautifully preserved</h3><p>Every magnet is crafted to showcase the people and moments that matter most.</p><div className="promise-line"><ShieldCheck size={18} /> Secure photo storage</div></article>
+        </div>
+      </section>
+
+      <section className="customize-section" id="customize">
+        <div className="customize-intro"><span>01 · Choose your photos</span><h2>Create your<br /><em>magnet set.</em></h2></div>
+        <div className="customize-layout">
+          <div className="studio">
+            <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => addPhotos(event.target.files)} />
+            <button className="upload-zone" onClick={() => fileInput.current?.click()}>
+              <span className="upload-icon"><Upload size={22} /></span>
+              <strong>Upload your photographs</strong>
+              <small>JPG, PNG or WEBP · Maximum 10 MB each</small>
+            </button>
+            {photos.length > 0 && (
+              <div className="photo-strip">
+                {photos.map((photo) => (
+                  <div className="photo-thumb" key={photo.id}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photo.url} alt="Uploaded photograph" />
+                    <button onClick={() => removePhoto(photo.id)} aria-label="Remove photograph"><X size={13} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="preview-label"><span>Live preview</span><span>{photos.length} photograph{photos.length === 1 ? "" : "s"} · 50 × 50 mm</span></div>
+            <div className="magnet-preview">
+              {photos.slice(0, 5).map((photo, index) => (
+                <div className="preview-magnet" key={photo.id} style={{ ["--i" as string]: index }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={photo.url} alt={`Magnet preview ${index + 1}`} />
+                </div>
+              ))}
+              {photos.length === 0 && <div className="empty-preview"><Camera size={30} /><span>Your photos will appear here</span></div>}
+            </div>
+            <textarea className="instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Optional customization instructions..." />
+          </div>
+
+          <aside className="order-panel">
+            <div className="panel-heading"><span>02 · Your order</span><ShoppingBag size={18} /></div>
+            <label>Quantity</label>
+            <div className="quantity">
+              <button onClick={() => setQuantity((q) => Math.max(1, q - 1))}><Minus size={15} /></button>
+              <input value={quantity} min={1} max={maxQuantity} type="number" onChange={(e) => setQuantity(Math.max(1, Math.min(maxQuantity, Number(e.target.value) || 1)))} />
+              <button onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}><Plus size={15} /></button>
+            </div>
+            <div className="price-row"><span>Unit price</span><strong>{unitPrice ? `₹${unitPrice.toFixed(2)}` : "Price to be confirmed."}</strong></div>
+            <div className="price-row"><span>Product amount</span><strong>{unitPrice ? `₹${productAmount.toFixed(2)}` : "—"}</strong></div>
+
+            <div className="customer-fields">
+              <input placeholder="Full name *" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
+              <input placeholder="Mobile number *" inputMode="tel" value={customer.mobile} onChange={(e) => setCustomer({ ...customer, mobile: e.target.value })} />
+              <input placeholder="Email address *" type="email" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} />
+              <textarea placeholder="Complete delivery address *" value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
+            </div>
+
+            <label>Delivery method</label>
+            <div className="delivery-options">
+              {(["pickup", "local", "agency"] as const).map((method) => (
+                <button key={method} className={delivery === method ? "active" : ""} onClick={() => setDelivery(method)}>
+                  <span className="radio">{delivery === method && <span />}</span>
+                  <span><strong>{deliveryNames[method]}</strong><small>{method === "pickup" ? "No delivery charge" : method === "local" ? "Subject to confirmation" : "Courier charges confirmed separately"}</small></span>
+                </button>
+              ))}
+            </div>
+            {delivery === "pickup" && <div className="delivery-notice"><strong>Pickup details</strong><p>{settings.pickupAddress}<br />{settings.pickupInstructions}</p></div>}
+            {delivery === "local" && (
+              <div className="local-confirm">
+                <a href="tel:+916289465600"><Phone size={15} /> +91 6289465600</a>
+                <label><input type="checkbox" checked={localConfirmed} onChange={(e) => setLocalConfirmed(e.target.checked)} /> I have contacted The Pixel and confirmed local delivery availability and charges.</label>
+              </div>
+            )}
+            {delivery === "agency" && <div className="delivery-notice">Shipping charges will be communicated separately before dispatch.</div>}
+
+            <div className="upi-box">
+              <div><span>UPI ID</span><strong>{settings.upiId || "roysnehasis2625@oksbi"}</strong></div>
+              <button onClick={() => copyText(settings.upiId || "roysnehasis2625@oksbi", "UPI ID copied successfully!")}><Copy size={15} /></button>
+              {qr && <img src={qr} alt="UPI QR code" />}
+            </div>
+            <input className="transaction" placeholder="UPI transaction reference (optional)" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} />
+            <div className="total"><span>Final amount</span><strong>{unitPrice ? `₹${finalAmount.toFixed(2)}` : "Price to be confirmed."}</strong></div>
+            {unitPrice > 0 && <a className="pay-button" href={upiIntent}><span>Pay Now</span><ArrowRight size={18} /></a>}
+            <button className="place-button" disabled={processing} onClick={submitOrder}>{processing ? "Processing Your Order..." : "Place Your Order"}</button>
+          </aside>
+        </div>
+      </section>
+
+      {orderId && (
+        <section className="confirmation" id="confirmation">
+          <div className="confirmation-icon"><Check size={30} /></div>
+          <span>Order received</span>
+          <h2>Your moments are<br /><em>on their way.</em></h2>
+          <p>Order ID: <button onClick={() => copyText(orderId, "Order ID copied successfully!")}>{orderId} <Copy size={13} /></button></p>
+          <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><a href="/track">Track my order</a><a href="#top">Continue shopping</a></div>
+        </section>
+      )}
+
+      <section className="how-section" id="how">
+        <div className="section-heading"><div><span>Simple from start to finish</span><h2>How it <em>works.</em></h2></div></div>
+        <div className="steps">
+          {[
+            { Icon: Upload, title: "Upload", text: "Choose all the photographs you want to turn into magnets." },
+            { Icon: ShoppingBag, title: "Customize", text: "Select quantity, delivery and share your instructions." },
+            { Icon: Truck, title: "Receive", text: "Pay securely and track every step to your door or pickup." },
+          ].map(({ Icon, title, text }, index) => (
+            <article key={title}><span>0{index + 1}</span><Icon size={24} /><h3>{title}</h3><p>{text}</p></article>
+          ))}
+        </div>
+      </section>
+
+      <section className="contact-section" id="contact">
+        <div><span>Talk to us</span><h2>We’re here for<br /><em>your moments.</em></h2></div>
+        <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="tel:+916289465600">+91 6289465600</a><a href="https://wa.me/916289465600" target="_blank">WhatsApp us</a></div>
+      </section>
+
+      <footer><a className="brand" href="#top">thepixel<span>.</span></a><p>Personalized Photo Fridge Magnets</p><div><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/cancellation">Cancellation & Refund</a></div></footer>
+    </main>
   );
 }
