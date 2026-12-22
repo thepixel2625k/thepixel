@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { db, getSettings, uploadDir } from "@/lib/db";
+import { createSerialOrderId, db, getSettings, uploadDir } from "@/lib/db";
 import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
+import { sendGmailMessage, type GmailAttachment } from "@/lib/gmail";
 
 export async function POST(request: Request) {
   const form = await request.formData();
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
   const unitPrice = Math.round(productAmount / quantity);
   const localCharge = deliveryMethod === "local" ? Number(settings.localDeliveryCharge || 0) * 100 : 0;
   const finalAmount = productAmount + localCharge;
-  const orderId = idempotencyKey || `TP-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  let orderId = idempotencyKey;
 
   const photoBuffers = await Promise.all(
     photographs.map(async (file) => ({
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
   );
 
   const create = db.transaction(() => {
+    orderId ||= createSerialOrderId();
     const customer = db.prepare(
       "INSERT INTO customers (name, mobile, email, address) VALUES (?, ?, ?, ?)"
     ).run(name, mobile, email, address);
@@ -104,7 +106,19 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "Unable to save order.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
-  void queueOrderEmails(orderId, name, email, quantity, photographs.length, deliveryMethod, transactionRef);
+  void queueOrderEmails(
+    orderId,
+    name,
+    email,
+    quantity,
+    photoBuffers.map(({ file, buffer }, index) => ({
+      filename: file.name || `photograph-${index + 1}`,
+      mimeType: file.type,
+      buffer,
+    })),
+    deliveryMethod,
+    transactionRef
+  );
   return NextResponse.json({ orderId, duplicate: false }, { status: 201 });
 }
 
@@ -113,21 +127,32 @@ async function queueOrderEmails(
   customerName: string,
   customerEmail: string,
   quantity: number,
-  photographCount: number,
+  attachments: GmailAttachment[],
   deliveryMethod: string,
   transactionRef: string
 ) {
   const settings = getSettings();
-  const recipientSubjects = [
-    [customerEmail, `Order Confirmation | The Pixel | ${orderId}`],
-    [settings.businessEmail, `New Order | The Pixel | ${orderId}`],
-  ] as const;
+  const recipientSubjects: Array<[string, string, GmailAttachment[]]> = [
+    [customerEmail, `Order Confirmation | The Pixel | ${orderId}`, []],
+    [settings.businessEmail, `New Order | The Pixel | ${orderId}`, attachments],
+  ];
 
-  for (const [recipient, subject] of recipientSubjects) {
+  for (const [recipient, subject, emailAttachments] of recipientSubjects) {
     let status = "Pending";
     let error = "";
     try {
-      if (process.env.RESEND_API_KEY) {
+      if (process.env.GMAIL_REFRESH_TOKEN) {
+        await sendGmailMessage(
+          process.env.GMAIL_FROM_EMAIL || settings.businessEmail,
+          {
+            to: recipient,
+            subject,
+            text: `Order ${orderId}\nCustomer: ${customerName}\nQuantity: ${quantity}\nPhotographs: ${attachments.length}\nDelivery: ${deliveryMethod}\nPayment reference: ${transactionRef || "Not submitted"}\nPhone: ${settings.businessPhone}`,
+            attachments: emailAttachments,
+          }
+        );
+        status = "Sent";
+      } else if (process.env.RESEND_API_KEY) {
         const response = await fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: {
@@ -138,13 +163,13 @@ async function queueOrderEmails(
             from: `The Pixel <${settings.businessEmail}>`,
             to: [recipient],
             subject,
-            text: `Order ${orderId}\nCustomer: ${customerName}\nQuantity: ${quantity}\nPhotographs: ${photographCount}\nDelivery: ${deliveryMethod}\nPayment reference: ${transactionRef || "Not submitted"}\nPhone: ${settings.businessPhone}`,
+            text: `Order ${orderId}\nCustomer: ${customerName}\nQuantity: ${quantity}\nPhotographs: ${attachments.length}\nDelivery: ${deliveryMethod}\nPayment reference: ${transactionRef || "Not submitted"}\nPhone: ${settings.businessPhone}`,
           }),
         });
         if (!response.ok) throw new Error(await response.text());
         status = "Sent";
       } else {
-        error = "Email provider not configured";
+        error = "Gmail provider not configured";
       }
     } catch (caught) {
       error = caught instanceof Error ? caught.message : "Email delivery failed";

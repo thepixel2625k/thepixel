@@ -389,7 +389,7 @@ export default function Home() {
 
       <section className="contact-section" id="contact">
         <div><span>Talk to us</span><h2>We’re here for<br /><em>your moments.</em></h2></div>
-        <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="tel:+916289961301">+91 6289961301</a><a href="https://wa.me/916289961301" target="_blank">WhatsApp us</a></div>
+        <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="https://wa.me/916289961301" target="_blank" rel="noopener noreferrer">+91 6289961301</a><a href="https://wa.me/916289961301" target="_blank" rel="noopener noreferrer">WhatsApp us</a></div>
       </section>
 
       <footer><a className="brand" href="#top">thepixel<span>.</span></a><p>Personalized Photo Fridge Magnets</p><div><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/cancellation">Cancellation & Refund</a></div></footer>

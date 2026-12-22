@@ -74,6 +74,10 @@ db.exec(`
     error TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS order_sequences (
+    date_key TEXT PRIMARY KEY,
+    next_number INTEGER NOT NULL DEFAULT 1
+  );
 `);
 
 const defaults: Record<string, string> = {
@@ -112,6 +116,31 @@ export function setSettings(values: Record<string, string>) {
     Object.entries(values).forEach(([key, value]) => update.run(key, value))
   );
   transaction();
+}
+
+export function createSerialOrderId(date = new Date()) {
+  const dateKey = [
+    String(date.getDate()).padStart(2, "0"),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getFullYear()),
+  ].join("");
+  const sequence = db.prepare(
+    "SELECT next_number FROM order_sequences WHERE date_key = ?"
+  ).get(dateKey) as { next_number: number } | undefined;
+
+  let serial = 1;
+  if (sequence) {
+    serial = sequence.next_number;
+    db.prepare(
+      "UPDATE order_sequences SET next_number = next_number + 1 WHERE date_key = ?"
+    ).run(dateKey);
+  } else {
+    db.prepare(
+      "INSERT INTO order_sequences (date_key, next_number) VALUES (?, 2)"
+    ).run(dateKey);
+  }
+
+  return `TP-${dateKey}-${String(serial).padStart(4, "0")}`;
 }
 
 export { uploadDir };
