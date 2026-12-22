@@ -118,7 +118,7 @@ async function handlePost(request: Request) {
     const message = error instanceof Error ? error.message : "Unable to save order.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
-  await queueOrderEmails(
+  const emailStatuses = await queueOrderEmails(
     orderId,
     name,
     email,
@@ -131,7 +131,10 @@ async function handlePost(request: Request) {
     deliveryMethod,
     transactionRef
   );
-  return NextResponse.json({ orderId, duplicate: false }, { status: 201 });
+  return NextResponse.json(
+    { orderId, duplicate: false, emailStatuses },
+    { status: 201 }
+  );
 }
 
 async function queueOrderEmails(
@@ -148,6 +151,7 @@ async function queueOrderEmails(
     [customerEmail, `Order Confirmation | The Pixel | ${orderId}`, []],
     [settings.businessEmail, `New Order | The Pixel | ${orderId}`, attachments],
   ];
+  const emailStatuses: Array<{ recipient: string; status: string; error: string }> = [];
 
   for (const [recipient, subject, emailAttachments] of recipientSubjects) {
     let status = "Pending";
@@ -189,7 +193,9 @@ async function queueOrderEmails(
     db.prepare(
       "INSERT INTO email_notifications (order_id, recipient, subject, status, attempts, error) VALUES (?, ?, ?, ?, 1, ?)"
     ).run(orderId, recipient, subject, status, error);
+    emailStatuses.push({ recipient, status, error });
   }
+  return emailStatuses;
 }
 
 export async function GET() {
