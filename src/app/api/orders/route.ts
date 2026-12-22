@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { db, getSettings, uploadDir } from "@/lib/db";
+import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 
 export async function POST(request: Request) {
   const form = await request.formData();
@@ -50,8 +51,13 @@ export async function POST(request: Request) {
     if (existing) return NextResponse.json({ orderId: idempotencyKey, duplicate: true });
   }
 
-  const unitPrice = Math.round(regularPrice * 100);
-  const productAmount = unitPrice * quantity;
+  const offerPrices: OfferPrices = {
+    1: Number(settings.offerPrice1 || 70),
+    2: Number(settings.offerPrice2 || 130),
+    3: Number(settings.offerPrice3 || 180),
+  };
+  const productAmount = Math.round(calculateOfferAmount(quantity, offerPrices) * 100);
+  const unitPrice = Math.round(productAmount / quantity);
   const localCharge = deliveryMethod === "local" ? Number(settings.localDeliveryCharge || 0) * 100 : 0;
   const finalAmount = productAmount + localCharge;
   const orderId = idempotencyKey || `TP-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;

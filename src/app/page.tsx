@@ -7,6 +7,7 @@ import {
   ArrowRight, Camera, Check, ChevronDown, Copy, Heart, Minus,
   Package, Phone, Plus, ShieldCheck, ShoppingBag, Truck, Upload, X,
 } from "lucide-react";
+import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 
 type Photo = { id: string; file: File; url: string };
 
@@ -15,6 +16,14 @@ const deliveryNames = {
   local: "Nearby / Adjoining Areas",
   agency: "Delivery Agency",
 };
+
+const reviews = [
+  { account: "riya_m", feedback: "The magnets are beautiful and the photographs came out perfectly. A lovely gift for my family." },
+  { account: "aarav.s", feedback: "Very neat finishing and fast service. The magnets look wonderful on our refrigerator." },
+  { account: "priya_d", feedback: "I ordered these for a special occasion and everyone loved them. The quality is excellent." },
+  { account: "soham_k", feedback: "Easy ordering, great packaging and beautiful results. I will definitely order again." },
+  { account: "megha.r", feedback: "The colours are vibrant and the magnets feel premium. A perfect way to keep memories close." },
+];
 
 export default function Home() {
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -37,12 +46,23 @@ export default function Home() {
     fetch("/api/settings").then((r) => r.json()).then(setSettings).catch(() => {});
   }, []);
 
-  const unitPrice = Number(settings.regularPrice || 0);
+  const regularPrice = Number(settings.regularPrice || 0);
   const maxQuantity = Number(settings.maxQuantity || 100);
+  const offerAmounts: OfferPrices = {
+    1: Number(settings.offerPrice1 || 70),
+    2: Number(settings.offerPrice2 || 130),
+    3: Number(settings.offerPrice3 || 180),
+  };
+  const productAmount = calculateOfferAmount(quantity, offerAmounts);
+  const unitPrice = quantity > 0 ? productAmount / quantity : regularPrice;
   const deliveryAmount =
     delivery === "local" ? Number(settings.localDeliveryCharge || 0) : 0;
-  const productAmount = unitPrice * quantity;
   const finalAmount = productAmount + deliveryAmount;
+  const offerTiers = [
+    { quantity: 1, original: 90, price: offerAmounts[1], badge: "" },
+    { quantity: 2, original: 150, price: offerAmounts[2], badge: "Best value" },
+    { quantity: 3, original: 200, price: offerAmounts[3], badge: "Most popular" },
+  ];
 
   useEffect(() => {
     if (!settings.upiId) return;
@@ -155,7 +175,7 @@ export default function Home() {
     pdf.text(`Delivery: ${deliveryNames[delivery]}`, 20, 108);
     pdf.text(`Final amount: INR ${finalAmount.toFixed(2)}`, 20, 118);
     pdf.text(`UPI ID: ${settings.upiId || "roysnehasis2625@oksbi"}`, 20, 128);
-    pdf.text("Phone: +91 6289465600", 20, 138);
+    pdf.text("Phone: +91 6289961301", 20, 138);
     pdf.text("Email: thepixel2625k@gmail.com", 20, 148);
     pdf.save(`${orderId}-receipt.pdf`);
   }
@@ -163,8 +183,6 @@ export default function Home() {
   function copyText(text: string, message: string) {
     navigator.clipboard.writeText(text).then(() => notify(message));
   }
-
-  const upiIntent = `upi://pay?pa=${encodeURIComponent(settings.upiId || "roysnehasis2625@oksbi")}&pn=${encodeURIComponent(settings.businessName || "The Pixel")}&am=${finalAmount.toFixed(2)}&cu=INR`;
 
   return (
     <main>
@@ -218,6 +236,31 @@ export default function Home() {
 
       <section className="customize-section" id="customize">
         <div className="customize-intro"><span>01 · Choose your photos</span><h2>Create your<br /><em>magnet set.</em></h2></div>
+        <div className="offer-pricing">
+          <div className="offer-heading">
+            <div><span>Christmas & Year End Offer</span><h3>Choose your discounted set</h3></div>
+            <p>Offer valid till 31st December 2026</p>
+          </div>
+          <div className="offer-grid">
+            {offerTiers.map((tier) => (
+              <article className="offer-card" key={tier.quantity}>
+                {tier.badge && <span className="offer-badge">{tier.badge}</span>}
+                <p>Buy {tier.quantity}</p>
+                <div className="offer-original">Rs. {tier.original}</div>
+                <strong>Rs. {tier.price}</strong>
+                <button onClick={() => setQuantity(tier.quantity)}>Choose {tier.quantity}</button>
+              </article>
+            ))}
+          </div>
+          <div className="bulk-contact">
+            <div>
+              <strong>Planning an event or occasion?</strong>
+              <p>For weddings, birthdays, corporate events or any occasion in bulk quantities, contact us to place your order.</p>
+            </div>
+            <a href="tel:+916289961301">Call +91 6289961301</a>
+            <a href="https://wa.me/916289961301" target="_blank">WhatsApp us</a>
+          </div>
+        </div>
         <div className="customize-layout">
           <div className="studio">
             <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => addPhotos(event.target.files)} />
@@ -280,7 +323,7 @@ export default function Home() {
             {delivery === "pickup" && <div className="delivery-notice"><strong>Pickup details</strong><p>{settings.pickupAddress}<br />{settings.pickupInstructions}</p></div>}
             {delivery === "local" && (
               <div className="local-confirm">
-                <a href="tel:+916289465600"><Phone size={15} /> +91 6289465600</a>
+                <a href="tel:+916289961301"><Phone size={15} /> +91 6289961301</a>
                 <label><input type="checkbox" checked={localConfirmed} onChange={(e) => setLocalConfirmed(e.target.checked)} /> I have contacted The Pixel and confirmed local delivery availability and charges.</label>
               </div>
             )}
@@ -293,7 +336,6 @@ export default function Home() {
             </div>
             <input className="transaction" placeholder="UPI transaction reference (optional)" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} />
             <div className="total"><span>Final amount</span><strong>{unitPrice ? `₹${finalAmount.toFixed(2)}` : "Price to be confirmed."}</strong></div>
-            {unitPrice > 0 && <a className="pay-button" href={upiIntent}><span>Pay Now</span><ArrowRight size={18} /></a>}
             <button className="place-button" disabled={processing} onClick={submitOrder}>{processing ? "Processing Your Order..." : "Place Your Order"}</button>
           </aside>
         </div>
@@ -303,7 +345,8 @@ export default function Home() {
         <section className="confirmation" id="confirmation">
           <div className="confirmation-icon"><Check size={30} /></div>
           <span>Order received</span>
-          <h2>Your moments are<br /><em>on their way.</em></h2>
+          <h2>Your order has been<br /><em>successfully placed.</em></h2>
+          <p className="thank-you">Thank You.</p>
           <p>Order ID: <button onClick={() => copyText(orderId, "Order ID copied successfully!")}>{orderId} <Copy size={13} /></button></p>
           <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><a href="/track">Track my order</a><a href="#top">Continue shopping</a></div>
         </section>
@@ -322,9 +365,31 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="reviews-section" id="reviews">
+        <div className="section-heading">
+          <div><span>Customer stories</span><h2>What they <em>say.</em></h2></div>
+          <p>Thoughts from customers who turned their favourite moments into keepsakes.</p>
+        </div>
+        <div className="review-viewport">
+          <div className="review-track">
+            {[0, 1].map((set) => (
+              <div className="review-group" key={set} aria-hidden={set === 1}>
+                {reviews.map((review) => (
+                  <article className="review-card" key={`${set}-${review.account}`}>
+                    <div className="review-stars" aria-label="5 out of 5 stars">★★★★★</div>
+                    <p>“{review.feedback}”</p>
+                    <strong>@{review.account}</strong>
+                  </article>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="contact-section" id="contact">
         <div><span>Talk to us</span><h2>We’re here for<br /><em>your moments.</em></h2></div>
-        <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="tel:+916289465600">+91 6289465600</a><a href="https://wa.me/916289465600" target="_blank">WhatsApp us</a></div>
+        <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="tel:+916289961301">+91 6289961301</a><a href="https://wa.me/916289961301" target="_blank">WhatsApp us</a></div>
       </section>
 
       <footer><a className="brand" href="#top">thepixel<span>.</span></a><p>Personalized Photo Fridge Magnets</p><div><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/cancellation">Cancellation & Refund</a></div></footer>
