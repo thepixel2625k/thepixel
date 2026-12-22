@@ -122,6 +122,8 @@ async function handlePost(request: Request) {
     orderId,
     name,
     email,
+    mobile,
+    address,
     quantity,
     photoBuffers.map(({ file, buffer }, index) => ({
       filename: file.name || `photograph-${index + 1}`,
@@ -141,6 +143,8 @@ async function queueOrderEmails(
   orderId: string,
   customerName: string,
   customerEmail: string,
+  customerMobile: string,
+  customerAddress: string,
   quantity: number,
   attachments: GmailAttachment[],
   deliveryMethod: string,
@@ -151,6 +155,17 @@ async function queueOrderEmails(
     [customerEmail, `Order Confirmation | The Pixel | ${orderId}`, []],
     [settings.businessEmail, `New Order | The Pixel | ${orderId}`, attachments],
   ];
+  const customerDetails = [
+    `Order ID: ${orderId}`,
+    `Customer name: ${customerName}`,
+    `Email: ${customerEmail}`,
+    `Phone: ${customerMobile}`,
+    `Address: ${customerAddress}`,
+    `Quantity: ${quantity}`,
+    `Photographs: ${attachments.length}`,
+    `Delivery: ${deliveryMethod}`,
+    `Payment reference: ${transactionRef || "Not submitted"}`,
+  ].join("\n");
   const emailStatuses: Array<{ recipient: string; status: string; error: string }> = [];
 
   for (const [recipient, subject, emailAttachments] of recipientSubjects) {
@@ -163,7 +178,7 @@ async function queueOrderEmails(
           {
             to: recipient,
             subject,
-            text: `Order ${orderId}\nCustomer: ${customerName}\nQuantity: ${quantity}\nPhotographs: ${attachments.length}\nDelivery: ${deliveryMethod}\nPayment reference: ${transactionRef || "Not submitted"}\nPhone: ${settings.businessPhone}`,
+            text: customerDetails,
             attachments: emailAttachments,
           }
         );
@@ -179,7 +194,7 @@ async function queueOrderEmails(
             from: `The Pixel <${settings.businessEmail}>`,
             to: [recipient],
             subject,
-            text: `Order ${orderId}\nCustomer: ${customerName}\nQuantity: ${quantity}\nPhotographs: ${attachments.length}\nDelivery: ${deliveryMethod}\nPayment reference: ${transactionRef || "Not submitted"}\nPhone: ${settings.businessPhone}`,
+            text: customerDetails,
           }),
         });
         if (!response.ok) throw new Error(await response.text());
