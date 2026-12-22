@@ -118,7 +118,7 @@ async function handlePost(request: Request) {
     const message = error instanceof Error ? error.message : "Unable to save order.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
-  void queueOrderEmails(
+  await queueOrderEmails(
     orderId,
     name,
     email,
