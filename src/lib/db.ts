@@ -2,8 +2,9 @@ import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
 
-const dataDir = path.join(process.cwd(), "data");
-const uploadDir = path.join(process.cwd(), "private_uploads");
+const runtimeRoot = process.env.VERCEL ? "/tmp" : process.cwd();
+const dataDir = path.join(runtimeRoot, "data");
+const uploadDir = path.join(runtimeRoot, "private_uploads");
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(uploadDir, { recursive: true });
 
