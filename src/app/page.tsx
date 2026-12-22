@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
+import Link from "next/link";
 import {
-  ArrowRight, Camera, Check, ChevronDown, Copy, Heart, Minus,
-  Package, Phone, Plus, ShieldCheck, ShoppingBag, Truck, Upload, X,
+  ArrowRight, Camera, Check, Copy, Heart, Minus,
+  Phone, Plus, ShieldCheck, ShoppingBag, Truck, Upload, X,
 } from "lucide-react";
 import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 
@@ -145,8 +146,15 @@ export default function Home() {
     photos.forEach((photo) => form.append("photographs", photo.file));
     try {
       const response = await fetch("/api/orders", { method: "POST", body: form });
-      const data = await response.json();
+      const responseText = await response.text();
+      let data: { orderId?: string; error?: string };
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        throw new Error("The server returned an invalid response. Please try again.");
+      }
       if (!response.ok) throw new Error(data.error || "Something went wrong.");
+      if (!data.orderId) throw new Error("The server did not return an order ID.");
       setOrderId(data.orderId);
       document.getElementById("confirmation")?.scrollIntoView({ behavior: "smooth" });
       notify("Your order has been received successfully!");
@@ -332,7 +340,10 @@ export default function Home() {
             <div className="upi-box">
               <div><span>UPI ID</span><strong>{settings.upiId || "roysnehasis2625@oksbi"}</strong></div>
               <button onClick={() => copyText(settings.upiId || "roysnehasis2625@oksbi", "UPI ID copied successfully!")}><Copy size={15} /></button>
-              {qr && <img src={qr} alt="UPI QR code" />}
+              {qr && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={qr} alt="UPI QR code" />
+              )}
             </div>
             <input className="transaction" placeholder="UPI transaction reference (optional)" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} />
             <div className="total"><span>Final amount</span><strong>{unitPrice ? `₹${finalAmount.toFixed(2)}` : "Price to be confirmed."}</strong></div>
@@ -348,7 +359,7 @@ export default function Home() {
           <h2>Your order has been<br /><em>successfully placed.</em></h2>
           <p className="thank-you">Thank You.</p>
           <p>Order ID: <button onClick={() => copyText(orderId, "Order ID copied successfully!")}>{orderId} <Copy size={13} /></button></p>
-          <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><a href="/track">Track my order</a><a href="#top">Continue shopping</a></div>
+          <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><Link href="/track">Track my order</Link><a href="#top">Continue shopping</a></div>
         </section>
       )}
 
@@ -392,7 +403,7 @@ export default function Home() {
         <div className="contact-links"><a href="mailto:thepixel2625k@gmail.com">thepixel2625k@gmail.com</a><a href="https://wa.me/916289961301" target="_blank" rel="noopener noreferrer">+91 6289961301</a><a href="https://wa.me/916289961301" target="_blank" rel="noopener noreferrer">WhatsApp us</a></div>
       </section>
 
-      <footer><a className="brand" href="#top">thepixel<span>.</span></a><p>Personalized Photo Fridge Magnets</p><div><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/cancellation">Cancellation & Refund</a></div></footer>
+      <footer><a className="brand" href="#top">thepixel<span>.</span></a><p>Personalized Photo Fridge Magnets</p><div><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/cancellation">Cancellation & Refund</Link></div></footer>
     </main>
   );
 }

@@ -7,6 +7,18 @@ import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 import { sendGmailMessage, type GmailAttachment } from "@/lib/gmail";
 
 export async function POST(request: Request) {
+  try {
+    return await handlePost(request);
+  } catch (error) {
+    console.error("Order submission failed:", error);
+    return NextResponse.json(
+      { error: "Unable to place your order. Please try again." },
+      { status: 500 }
+    );
+  }
+}
+
+async function handlePost(request: Request) {
   const form = await request.formData();
   const name = String(form.get("name") || "").trim();
   const mobile = String(form.get("mobile") || "").trim();
