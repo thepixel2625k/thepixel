@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Script from "next/script";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
 import Link from "next/link";
@@ -11,6 +12,39 @@ import {
 import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 
 type Photo = { id: string; file: File; url: string };
+type Review = {
+  account?: string;
+  name?: string;
+  feedback: string;
+  rating: number;
+  created_at?: string;
+};
+
+type GoogleIdApi = {
+  initialize: (options: {
+    client_id: string;
+    callback: (response: { credential?: string }) => void;
+  }) => void;
+  renderButton: (
+    element: HTMLElement,
+    options: {
+      theme?: string;
+      size?: string;
+      text?: string;
+      shape?: string;
+    }
+  ) => void;
+};
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleIdApi;
+      };
+    };
+  }
+}
 
 const deliveryNames = {
   pickup: "Self Pickup",
@@ -18,12 +52,12 @@ const deliveryNames = {
   agency: "Delivery Agency",
 };
 
-const reviews = [
-  { account: "riya_m", feedback: "The magnets are beautiful and the photographs came out perfectly. A lovely gift for my family." },
-  { account: "aarav.s", feedback: "Very neat finishing and fast service. The magnets look wonderful on our refrigerator." },
-  { account: "priya_d", feedback: "I ordered these for a special occasion and everyone loved them. The quality is excellent." },
-  { account: "soham_k", feedback: "Easy ordering, great packaging and beautiful results. I will definitely order again." },
-  { account: "megha.r", feedback: "The colours are vibrant and the magnets feel premium. A perfect way to keep memories close." },
+const seedReviews: Review[] = [
+  { account: "riya_m", feedback: "The magnets are beautiful and the photographs came out perfectly. A lovely gift for my family.", rating: 5 },
+  { account: "aarav.s", feedback: "Very neat finishing and fast service. The magnets look wonderful on our refrigerator.", rating: 5 },
+  { account: "priya_d", feedback: "I ordered these for a special occasion and everyone loved them. The quality is excellent.", rating: 5 },
+  { account: "soham_k", feedback: "Easy ordering, great packaging and beautiful results. I will definitely order again.", rating: 5 },
+  { account: "megha.r", feedback: "The colours are vibrant and the magnets feel premium. A perfect way to keep memories close.", rating: 5 },
 ];
 
 export default function Home() {
@@ -41,11 +75,73 @@ export default function Home() {
     name: "", mobile: "", email: "", address: "",
   });
   const [transactionRef, setTransactionRef] = useState("");
+  const [reviews, setReviews] = useState<Review[]>(seedReviews);
+  const [feedback, setFeedback] = useState("");
+  const [feedbackName, setFeedbackName] = useState("");
+  const [feedbackRating, setFeedbackRating] = useState(0);
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackPopup, setFeedbackPopup] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState("");
+  const [googleClientIdChecked, setGoogleClientIdChecked] = useState(false);
+  const [googleScriptReady, setGoogleScriptReady] = useState(false);
+  const [googleCredential, setGoogleCredential] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch("/api/settings").then((r) => r.json()).then(setSettings).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    fetch("/api/feedback")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load reviews.");
+        const data = await response.json() as {
+          feedback: Array<{ name: string; rating: number; feedback: string; created_at: string }>;
+        };
+        setReviews([
+          ...data.feedback.map((review) => ({
+            name: review.name,
+            feedback: review.feedback,
+            rating: review.rating,
+            created_at: review.created_at,
+          })),
+          ...seedReviews,
+        ]);
+      })
+      .catch(() => notify("Unable to load customer reviews."));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/google/client-id")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load Google sign-in.");
+        const data = await response.json() as { clientId?: string };
+        setGoogleClientId(data.clientId || "");
+      })
+      .catch(() => setGoogleClientId(""))
+      .finally(() => setGoogleClientIdChecked(true));
+  }, []);
+
+  useEffect(() => {
+    if (!googleClientId || !googleScriptReady) return;
+    const googleId = window.google?.accounts?.id;
+    const button = document.getElementById("google-signin");
+    if (!googleId || !button) return;
+
+    googleId.initialize({
+      client_id: googleClientId,
+      callback: ({ credential }) => {
+        if (credential) setGoogleCredential(credential);
+      },
+    });
+    button.replaceChildren();
+    googleId.renderButton(button, {
+      theme: "outline",
+      size: "large",
+      text: "continue_with",
+      shape: "pill",
+    });
+  }, [googleClientId, googleScriptReady]);
 
   const regularPrice = Number(settings.regularPrice || 0);
   const maxQuantity = Number(settings.maxQuantity || 100);
@@ -192,9 +288,77 @@ export default function Home() {
     navigator.clipboard.writeText(text).then(() => notify(message));
   }
 
+  async function submitFeedback(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!feedback.trim()) {
+      notify("Please write your feedback.");
+      return;
+    }
+    if (feedbackRating < 1) {
+      notify("Please select a rating out of 5.");
+      return;
+    }
+    if (!googleClientId && !feedbackName.trim()) {
+      notify("Please enter your name.");
+      return;
+    }
+    if (googleClientId && !googleCredential) {
+      notify("Please sign in with Google before submitting.");
+      return;
+    }
+
+    setFeedbackSubmitting(true);
+    try {
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          feedback,
+          rating: feedbackRating,
+          name: feedbackName,
+          credential: googleCredential,
+        }),
+      });
+      const data = await response.json() as {
+        feedback?: Review;
+        error?: string;
+      };
+      if (!response.ok || !data.feedback) {
+        throw new Error(data.error || "Unable to submit feedback.");
+      }
+      const submittedReview = data.feedback;
+      setReviews((current) => [submittedReview, ...current]);
+      setFeedback("");
+      setFeedbackName("");
+      setFeedbackRating(0);
+      setGoogleCredential("");
+      setFeedbackPopup(true);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Unable to submit feedback.");
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  }
+
   return (
     <main>
+      <Script
+        src="https://accounts.google.com/gsi/client"
+        strategy="afterInteractive"
+        onReady={() => setGoogleScriptReady(true)}
+      />
       {toast && <div className="toast">{toast}</div>}
+      {feedbackPopup && (
+        <div className="feedback-popup-backdrop">
+          <div className="feedback-popup" role="dialog" aria-modal="true" aria-labelledby="feedback-popup-title">
+            <button aria-label="Close thank you message" onClick={() => setFeedbackPopup(false)}><X size={18} /></button>
+            <div><Check size={30} /></div>
+            <h2 id="feedback-popup-title">Thank You.</h2>
+            <p>Your feedback has been added to our customer stories.</p>
+            <button onClick={() => setFeedbackPopup(false)}>Close</button>
+          </div>
+        </div>
+      )}
       <header className="nav">
         <a className="brand" href="#top">thepixel<span>.</span></a>
         <nav>
@@ -381,15 +545,68 @@ export default function Home() {
           <div><span>Customer stories</span><h2>What they <em>say.</em></h2></div>
           <p>Thoughts from customers who turned their favourite moments into keepsakes.</p>
         </div>
+        <div className="feedback-box">
+          <div className="feedback-copy">
+            <span>Share your experience</span>
+            <h3>Your feedback matters</h3>
+            <p>Tell us about your The Pixel experience and help us make every keepsake even better.</p>
+          </div>
+          <form onSubmit={submitFeedback}>
+            <label>Rate your experience out of 5</label>
+            <div className="feedback-rating">
+              {[1, 2, 3, 4, 5].map((rating) => (
+                <button
+                  type="button"
+                  key={rating}
+                  className={feedbackRating >= rating ? "active" : ""}
+                  aria-label={`${rating} out of 5 stars`}
+                  onClick={() => setFeedbackRating(rating)}
+                >
+                  ★
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={feedback}
+              onChange={(event) => setFeedback(event.target.value)}
+              placeholder="Write your feedback..."
+              maxLength={1000}
+              required
+            />
+            {!googleClientIdChecked && <p className="feedback-sign-in-status">Checking Google sign-in...</p>}
+            {googleClientIdChecked && googleClientId && (
+              <div className="google-sign-in">
+                <div id="google-signin"></div>
+                {googleCredential && <p>Signed in with Google. Your account name will be shown.</p>}
+              </div>
+            )}
+            {googleClientIdChecked && !googleClientId && (
+              <input
+                value={feedbackName}
+                onChange={(event) => setFeedbackName(event.target.value)}
+                placeholder="Your name"
+                maxLength={100}
+                required
+              />
+            )}
+            <button className="feedback-submit" disabled={feedbackSubmitting}>
+              {feedbackSubmitting ? "Submitting..." : "Submit feedback"}
+            </button>
+          </form>
+        </div>
         <div className="review-viewport">
           <div className="review-track">
             {[0, 1].map((set) => (
               <div className="review-group" key={set} aria-hidden={set === 1}>
-                {reviews.map((review) => (
-                  <article className="review-card" key={`${set}-${review.account}`}>
-                    <div className="review-stars" aria-label="5 out of 5 stars">★★★★★</div>
+                {reviews.map((review, index) => (
+                  <article className="review-card" key={`${set}-${review.name || review.account}-${review.created_at || index}`}>
+                    <div className="review-stars" aria-label={`${review.rating} out of 5 stars`}>
+                      {Array.from({ length: 5 }, (_, star) => (
+                        <span key={star}>{star < review.rating ? "★" : "☆"}</span>
+                      ))}
+                    </div>
                     <p>“{review.feedback}”</p>
-                    <strong>@{review.account}</strong>
+                    <strong>{review.name || `@${review.account}`}</strong>
                   </article>
                 ))}
               </div>
