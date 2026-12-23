@@ -12,7 +12,6 @@ import { calculateOfferAmount, type OfferPrices } from "@/lib/pricing";
 
 type Photo = { id: string; file: File; url: string };
 type Review = {
-  account?: string;
   name?: string;
   feedback: string;
   rating: number;
@@ -24,14 +23,6 @@ const deliveryNames = {
   local: "Nearby / Adjoining Areas",
   agency: "Delivery Agency",
 };
-
-const previousCustomerReviews: Review[] = [
-  { account: "riya_m", feedback: "The magnets are beautiful and the photographs came out perfectly. A lovely gift for my family.", rating: 5 },
-  { account: "aarav.s", feedback: "Very neat finishing and fast service. The magnets look wonderful on our refrigerator.", rating: 5 },
-  { account: "priya_d", feedback: "I ordered these for a special occasion and everyone loved them. The quality is excellent.", rating: 5 },
-  { account: "soham_k", feedback: "Easy ordering, great packaging and beautiful results. I will definitely order again.", rating: 5 },
-  { account: "megha.r", feedback: "The colours are vibrant and the magnets feel premium. A perfect way to keep memories close.", rating: 5 },
-];
 
 export default function Home() {
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -49,7 +40,7 @@ export default function Home() {
     name: "", mobile: "", email: "", address: "",
   });
   const [transactionRef, setTransactionRef] = useState("");
-  const [reviews, setReviews] = useState<Review[]>(previousCustomerReviews);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [feedback, setFeedback] = useState("");
   const [feedbackName, setFeedbackName] = useState("");
   const [feedbackRating, setFeedbackRating] = useState(0);
@@ -68,15 +59,14 @@ export default function Home() {
         const data = await response.json() as {
           feedback: Array<{ name: string; rating: number; feedback: string; created_at: string }>;
         };
-        setReviews([
-          ...data.feedback.map((review) => ({
+        setReviews(
+          data.feedback.map((review) => ({
             name: review.name,
             feedback: review.feedback,
             rating: review.rating,
             created_at: review.created_at,
-          })),
-          ...previousCustomerReviews,
-        ]);
+          }))
+        );
       })
       .catch(() => notify("Unable to load customer reviews."));
   }, []);
@@ -517,14 +507,14 @@ export default function Home() {
             {[0, 1].map((set) => (
               <div className="review-group" key={set} aria-hidden={set === 1}>
                 {reviews.map((review, index) => (
-                  <article className="review-card" key={`${set}-${review.name || review.account}-${review.created_at || index}`}>
+                  <article className="review-card" key={`${set}-${review.name}-${review.created_at || index}`}>
                     <div className="review-stars" aria-label={`${review.rating} out of 5 stars`}>
                       {Array.from({ length: 5 }, (_, star) => (
                         <span key={star}>{star < review.rating ? "★" : "☆"}</span>
                       ))}
                     </div>
                     <p>“{review.feedback}”</p>
-                    <strong>{review.name || `@${review.account}`}</strong>
+                    <strong>{review.name}</strong>
                   </article>
                 ))}
               </div>
