@@ -153,13 +153,13 @@ export function createSerialOrderId(date = new Date()) {
     "SELECT next_number FROM order_sequences WHERE date_key = ?"
   ).get(dateKey) as { next_number: number } | undefined;
   const existing = db.prepare(
-    "SELECT COALESCE(MAX(CAST(substr(id, 1, instr(id, '-') - 1) AS INTEGER)), 0) AS serial FROM orders WHERE id LIKE ?"
-  ).get(`%-${dateKey}`) as { serial: number };
+    "SELECT COALESCE(MAX(CAST(substr(id, instr(id, '-') + instr(substr(id, instr(id, '-') + 1), '-') + 1) AS INTEGER)), 0) AS serial FROM orders WHERE id LIKE ?"
+  ).get(`TP-${dateKey}-%`) as { serial: number };
 
   let serial = Math.max(sequence?.next_number || 1, existing.serial + 1);
   while (
     db.prepare("SELECT 1 FROM orders WHERE id = ?").get(
-      `${serial}-${dateKey}`
+      `TP-${dateKey}-${String(serial).padStart(3, "0")}`
     )
   ) {
     serial += 1;
@@ -170,7 +170,7 @@ export function createSerialOrderId(date = new Date()) {
     ON CONFLICT(date_key) DO UPDATE SET next_number = excluded.next_number
   `).run(dateKey, serial + 1);
 
-  return `${serial}-${dateKey}`;
+  return `TP-${dateKey}-${String(serial).padStart(3, "0")}`;
 }
 
 export { uploadDir };
