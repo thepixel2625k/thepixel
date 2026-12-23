@@ -36,7 +36,7 @@ export default function Home() {
   const [toast, setToast] = useState("");
   const [processing, setProcessing] = useState(false);
   const [orderId, setOrderId] = useState("");
-  const [confirmedOrderId, setConfirmedOrderId] = useState("");
+  const [orderConfirmed, setOrderConfirmed] = useState(false);
   const [customer, setCustomer] = useState({
     name: "", mobile: "", email: "", address: "",
   });
@@ -180,7 +180,7 @@ export default function Home() {
       }
       if (!response.ok) throw new Error(data.error || "Something went wrong.");
       if (!data.orderId) throw new Error("The server did not return an order ID.");
-      setConfirmedOrderId(data.orderId);
+      setOrderConfirmed(true);
       setOrderId("");
       document.getElementById("confirmation")?.scrollIntoView({ behavior: "smooth" });
       notify("Your order has been received successfully!");
@@ -192,14 +192,12 @@ export default function Home() {
   }
 
   function downloadReceipt() {
-    if (!confirmedOrderId) return;
     const pdf = new jsPDF();
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(20);
     pdf.text("THE PIXEL", 20, 24);
     pdf.setFontSize(11);
     pdf.setFont("helvetica", "normal");
-    pdf.text(`Order ID: ${confirmedOrderId}`, 20, 38);
     pdf.text(`Customer: ${customer.name}`, 20, 48);
     pdf.text(`Mobile: ${customer.mobile}`, 20, 58);
     pdf.text(`Email: ${customer.email}`, 20, 68);
@@ -211,7 +209,7 @@ export default function Home() {
     pdf.text(`UPI ID: ${settings.upiId || "roysnehasis2625@oksbi"}`, 20, 128);
     pdf.text("Phone: +91 6289961301", 20, 138);
     pdf.text("Email: thepixel2625k@gmail.com", 20, 148);
-    pdf.save(`${confirmedOrderId}-receipt.pdf`);
+    pdf.save("the-pixel-receipt.pdf");
   }
 
   function copyText(text: string, message: string) {
@@ -382,6 +380,7 @@ export default function Home() {
               {photos.length === 0 && <div className="empty-preview"><Camera size={30} /><span>Your photos will appear here</span></div>}
             </div>
             <textarea className="instructions" value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Optional customization instructions..." />
+            <p className="photo-format-note">* Upload your photographs in square format or in 1:1 ratio.</p>
           </div>
 
           <aside className="order-panel">
@@ -435,13 +434,12 @@ export default function Home() {
         </div>
       </section>
 
-      {confirmedOrderId && (
+      {orderConfirmed && (
         <section className="confirmation" id="confirmation">
           <div className="confirmation-icon"><Check size={30} /></div>
           <span>Order received</span>
           <h2>Your order has been<br /><em>successfully placed.</em></h2>
           <p className="thank-you">Thank You.</p>
-          <p>Order ID: <button onClick={() => copyText(confirmedOrderId, "Order ID copied successfully!")}>{confirmedOrderId} <Copy size={13} /></button></p>
           <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><a href="#top">Continue shopping</a></div>
         </section>
       )}
