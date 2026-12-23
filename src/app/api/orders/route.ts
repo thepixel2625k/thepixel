@@ -91,14 +91,14 @@ async function handlePost(request: Request) {
       INSERT INTO orders (
         id, customer_id, quantity, unit_price, product_amount, discount_amount,
         delivery_amount, final_amount, delivery_method, delivery_confirmed,
-        instructions, transaction_ref
-      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+        instructions, transaction_ref, order_status
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       orderId, customer.lastInsertRowid, quantity, unitPrice, productAmount,
       localCharge, finalAmount, deliveryMethod, deliveryMethod === "local" && localConfirmed ? 1 : 0,
-      instructions, transactionRef
+      instructions, transactionRef, "Upcoming"
     );
-    db.prepare("INSERT INTO status_history (order_id, status) VALUES (?, ?)").run(orderId, "Order Received");
+    db.prepare("INSERT INTO status_history (order_id, status) VALUES (?, ?)").run(orderId, "Upcoming");
 
     photoBuffers.forEach(({ file, buffer }, index) => {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Invalid file type.");

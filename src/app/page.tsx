@@ -25,14 +25,6 @@ const deliveryNames = {
   agency: "Delivery Agency",
 };
 
-const seedReviews: Review[] = [
-  { account: "riya_m", feedback: "The magnets are beautiful and the photographs came out perfectly. A lovely gift for my family.", rating: 5 },
-  { account: "aarav.s", feedback: "Very neat finishing and fast service. The magnets look wonderful on our refrigerator.", rating: 5 },
-  { account: "priya_d", feedback: "I ordered these for a special occasion and everyone loved them. The quality is excellent.", rating: 5 },
-  { account: "soham_k", feedback: "Easy ordering, great packaging and beautiful results. I will definitely order again.", rating: 5 },
-  { account: "megha.r", feedback: "The colours are vibrant and the magnets feel premium. A perfect way to keep memories close.", rating: 5 },
-];
-
 export default function Home() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [quantity, setQuantity] = useState(1);
@@ -48,7 +40,7 @@ export default function Home() {
     name: "", mobile: "", email: "", address: "",
   });
   const [transactionRef, setTransactionRef] = useState("");
-  const [reviews, setReviews] = useState<Review[]>(seedReviews);
+  const [reviews, setReviews] = useState<Review[]>([]);
   const [feedback, setFeedback] = useState("");
   const [feedbackName, setFeedbackName] = useState("");
   const [feedbackRating, setFeedbackRating] = useState(0);
@@ -67,15 +59,14 @@ export default function Home() {
         const data = await response.json() as {
           feedback: Array<{ name: string; rating: number; feedback: string; created_at: string }>;
         };
-        setReviews([
-          ...data.feedback.map((review) => ({
+        setReviews(
+          data.feedback.map((review) => ({
             name: review.name,
             feedback: review.feedback,
             rating: review.rating,
             created_at: review.created_at,
-          })),
-          ...seedReviews,
-        ]);
+          }))
+        );
       })
       .catch(() => notify("Unable to load customer reviews."));
   }, []);
@@ -291,6 +282,7 @@ export default function Home() {
           <a href="#products">Products</a>
           <a href="#customize">Customize</a>
           <a href="#how">How it works</a>
+          <a href="#track">Track order</a>
           <a href="#contact">Contact</a>
         </nav>
         <a className="nav-cta" href="#customize"><ShoppingBag size={17} /> Create yours</a>
@@ -466,6 +458,15 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="track-section" id="track">
+        <div>
+          <span>Already placed an order?</span>
+          <h2>Track your <em>order.</em></h2>
+          <p>Enter your order ID and registered mobile number to see the latest status managed by The Pixel.</p>
+        </div>
+        <Link href="/track">Track your order <ArrowRight size={18} /></Link>
+      </section>
+
       <section className="reviews-section" id="reviews">
         <div className="section-heading">
           <div><span>Customer stories</span><h2>What they <em>say.</em></h2></div>
@@ -513,6 +514,7 @@ export default function Home() {
         </div>
         <div className="review-viewport">
           <div className="review-track">
+            {reviews.length === 0 && <p className="reviews-empty">Customer reviews will appear here after they submit feedback.</p>}
             {[0, 1].map((set) => (
               <div className="review-group" key={set} aria-hidden={set === 1}>
                 {reviews.map((review, index) => (

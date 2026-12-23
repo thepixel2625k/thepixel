@@ -26,8 +26,7 @@ export async function PATCH(
   const { id } = await params;
   const body = await request.json();
   const allowedStatuses = [
-    "Order Received", "Order Confirmed", "Payment Verified", "Processing",
-    "Ready for Pickup", "Dispatched", "Out for Delivery", "Delivered", "Cancelled",
+    "Upcoming", "In Progress", "Completed", "Delivered",
   ];
   if (body.status && !allowedStatuses.includes(body.status)) {
     return NextResponse.json({ error: "Invalid order status." }, { status: 400 });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, PackageCheck } from "lucide-react";
 
-const stages = ["Order Received","Order Confirmed","Payment Verified","Processing","Ready for Pickup","Dispatched","Out for Delivery","Delivered"];
+const stages = ["Upcoming","In Progress","Completed","Delivered"];
 
 type TrackResponse = {
   error?: string;

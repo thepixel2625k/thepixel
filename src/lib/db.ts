@@ -39,7 +39,7 @@ db.exec(`
     instructions TEXT,
     transaction_ref TEXT,
     payment_status TEXT NOT NULL DEFAULT 'Pending',
-    order_status TEXT NOT NULL DEFAULT 'Order Received',
+    order_status TEXT NOT NULL DEFAULT 'Upcoming',
     internal_notes TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(customer_id) REFERENCES customers(id)
@@ -88,6 +88,21 @@ db.exec(`
     date_key TEXT PRIMARY KEY,
     next_number INTEGER NOT NULL DEFAULT 1
   );
+`);
+
+db.exec(`
+  UPDATE orders
+  SET order_status = CASE
+    WHEN order_status IN (
+      'Order Received', 'Order Confirmed', 'Payment Verified'
+    ) THEN 'Upcoming'
+    WHEN order_status IN (
+      'Processing', 'Ready for Pickup', 'Dispatched', 'Out for Delivery'
+    ) THEN 'In Progress'
+    WHEN order_status = 'Cancelled' THEN 'Completed'
+    ELSE order_status
+  END
+  WHERE order_status NOT IN ('Upcoming', 'In Progress', 'Completed', 'Delivered');
 `);
 
 const defaults: Record<string, string> = {
