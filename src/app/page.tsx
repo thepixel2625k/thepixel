@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import Script from "next/script";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
 import Link from "next/link";
@@ -19,32 +18,6 @@ type Review = {
   rating: number;
   created_at?: string;
 };
-
-type GoogleIdApi = {
-  initialize: (options: {
-    client_id: string;
-    callback: (response: { credential?: string }) => void;
-  }) => void;
-  renderButton: (
-    element: HTMLElement,
-    options: {
-      theme?: string;
-      size?: string;
-      text?: string;
-      shape?: string;
-    }
-  ) => void;
-};
-
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        id?: GoogleIdApi;
-      };
-    };
-  }
-}
 
 const deliveryNames = {
   pickup: "Self Pickup",
@@ -81,10 +54,6 @@ export default function Home() {
   const [feedbackRating, setFeedbackRating] = useState(0);
   const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
   const [feedbackPopup, setFeedbackPopup] = useState(false);
-  const [googleClientId, setGoogleClientId] = useState("");
-  const [googleClientIdChecked, setGoogleClientIdChecked] = useState(false);
-  const [googleScriptReady, setGoogleScriptReady] = useState(false);
-  const [googleCredential, setGoogleCredential] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -110,38 +79,6 @@ export default function Home() {
       })
       .catch(() => notify("Unable to load customer reviews."));
   }, []);
-
-  useEffect(() => {
-    fetch("/api/google/client-id")
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Unable to load Google sign-in.");
-        const data = await response.json() as { clientId?: string };
-        setGoogleClientId(data.clientId || "");
-      })
-      .catch(() => setGoogleClientId(""))
-      .finally(() => setGoogleClientIdChecked(true));
-  }, []);
-
-  useEffect(() => {
-    if (!googleClientId || !googleScriptReady) return;
-    const googleId = window.google?.accounts?.id;
-    const button = document.getElementById("google-signin");
-    if (!googleId || !button) return;
-
-    googleId.initialize({
-      client_id: googleClientId,
-      callback: ({ credential }) => {
-        if (credential) setGoogleCredential(credential);
-      },
-    });
-    button.replaceChildren();
-    googleId.renderButton(button, {
-      theme: "outline",
-      size: "large",
-      text: "continue_with",
-      shape: "pill",
-    });
-  }, [googleClientId, googleScriptReady]);
 
   const regularPrice = Number(settings.regularPrice || 0);
   const maxQuantity = Number(settings.maxQuantity || 100);
@@ -298,12 +235,8 @@ export default function Home() {
       notify("Please select a rating out of 5.");
       return;
     }
-    if (!googleClientId && !feedbackName.trim()) {
+    if (!feedbackName.trim()) {
       notify("Please enter your name.");
-      return;
-    }
-    if (googleClientId && !googleCredential) {
-      notify("Please sign in with Google before submitting.");
       return;
     }
 
@@ -316,7 +249,6 @@ export default function Home() {
           feedback,
           rating: feedbackRating,
           name: feedbackName,
-          credential: googleCredential,
         }),
       });
       const data = await response.json() as {
@@ -331,7 +263,6 @@ export default function Home() {
       setFeedback("");
       setFeedbackName("");
       setFeedbackRating(0);
-      setGoogleCredential("");
       setFeedbackPopup(true);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Unable to submit feedback.");
@@ -342,11 +273,6 @@ export default function Home() {
 
   return (
     <main>
-      <Script
-        src="https://accounts.google.com/gsi/client"
-        strategy="afterInteractive"
-        onReady={() => setGoogleScriptReady(true)}
-      />
       {toast && <div className="toast">{toast}</div>}
       {feedbackPopup && (
         <div className="feedback-popup-backdrop">
@@ -573,22 +499,13 @@ export default function Home() {
               maxLength={1000}
               required
             />
-            {!googleClientIdChecked && <p className="feedback-sign-in-status">Checking Google sign-in...</p>}
-            {googleClientIdChecked && googleClientId && (
-              <div className="google-sign-in">
-                <div id="google-signin"></div>
-                {googleCredential && <p>Signed in with Google. Your account name will be shown.</p>}
-              </div>
-            )}
-            {googleClientIdChecked && !googleClientId && (
-              <input
-                value={feedbackName}
-                onChange={(event) => setFeedbackName(event.target.value)}
-                placeholder="Your name"
-                maxLength={100}
-                required
-              />
-            )}
+            <input
+              value={feedbackName}
+              onChange={(event) => setFeedbackName(event.target.value)}
+              placeholder="Your name"
+              maxLength={100}
+              required
+            />
             <button className="feedback-submit" disabled={feedbackSubmitting}>
               {feedbackSubmitting ? "Submitting..." : "Submit feedback"}
             </button>

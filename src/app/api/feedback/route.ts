@@ -2,15 +2,6 @@ import { NextResponse } from "next/server";
 import { db, getSettings } from "@/lib/db";
 import { sendGmailMessage } from "@/lib/gmail";
 
-type GoogleProfile = {
-  aud?: string;
-  email?: string;
-  email_verified?: string;
-  iss?: string;
-  name?: string;
-  sub?: string;
-};
-
 export async function GET() {
   const feedback = db.prepare(`
     SELECT name, rating, feedback, created_at
@@ -25,19 +16,13 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json() as {
-      credential?: string;
       feedback?: string;
       name?: string;
       rating?: number;
     };
     const feedback = String(body.feedback || "").trim();
     const rating = Number(body.rating);
-    const submittedName = String(body.name || "").trim();
-    const credential = String(body.credential || "").trim();
-    const googleClientId =
-      process.env.GOOGLE_CLIENT_ID ||
-      process.env.GMAIL_OAUTH_CLIENT_ID ||
-      "";
+    const name = String(body.name || "").trim();
 
     if (!feedback || feedback.length > 1000) {
       return NextResponse.json(
@@ -52,29 +37,6 @@ export async function POST(request: Request) {
       );
     }
 
-    let name = submittedName;
-    let email = "";
-    let googleSub = "";
-
-    if (credential) {
-      try {
-        const profile = await verifyGoogleCredential(credential, googleClientId);
-        name = profile.name || "";
-        email = profile.email || "";
-        googleSub = profile.sub || "";
-      } catch (error) {
-        const message = error instanceof Error
-          ? error.message
-          : "Google sign-in could not be verified.";
-        return NextResponse.json({ error: message }, { status: 401 });
-      }
-    } else if (googleClientId) {
-      return NextResponse.json(
-        { error: "Please sign in with Google before submitting feedback." },
-        { status: 401 }
-      );
-    }
-
     if (!name || name.length > 100) {
       return NextResponse.json(
         { error: "Please enter your name." },
@@ -83,14 +45,14 @@ export async function POST(request: Request) {
     }
 
     const result = db.prepare(`
-      INSERT INTO feedback (name, email, google_sub, rating, feedback)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(name, email || null, googleSub || null, rating, feedback);
+      INSERT INTO feedback (name, rating, feedback)
+      VALUES (?, ?, ?)
+    `).run(name, rating, feedback);
     const createdAt = db.prepare(
       "SELECT created_at FROM feedback WHERE id = ?"
     ).get(result.lastInsertRowid) as { created_at: string };
 
-    const notification = await notifyBusiness(name, email, rating, feedback);
+    const notification = await notifyBusiness(name, rating, feedback);
 
     return NextResponse.json({
       feedback: {
@@ -110,43 +72,8 @@ export async function POST(request: Request) {
   }
 }
 
-async function verifyGoogleCredential(
-  credential: string,
-  googleClientId: string
-) {
-  if (!googleClientId) {
-    throw new Error("Google sign-in is not configured.");
-  }
-
-  const response = await fetch(
-    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
-  );
-  if (!response.ok) {
-    throw new Error("Google sign-in could not be verified.");
-  }
-
-  const profile = await response.json() as GoogleProfile;
-  const validIssuer =
-    profile.iss === "https://accounts.google.com" ||
-    profile.iss === "accounts.google.com";
-
-  if (
-    profile.aud !== googleClientId ||
-    !validIssuer ||
-    profile.email_verified !== "true" ||
-    !profile.name ||
-    !profile.email ||
-    !profile.sub
-  ) {
-    throw new Error("Google sign-in could not be verified.");
-  }
-
-  return profile;
-}
-
 async function notifyBusiness(
   name: string,
-  email: string,
   rating: number,
   feedback: string
 ) {
@@ -155,7 +82,6 @@ async function notifyBusiness(
   const subject = `New Customer Feedback | The Pixel | ${rating}/5`;
   const text = [
     `Customer: ${name}`,
-    `Google email: ${email || "Not provided"}`,
     `Rating: ${rating}/5`,
     "",
     feedback,
