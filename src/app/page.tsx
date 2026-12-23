@@ -282,7 +282,6 @@ export default function Home() {
           <a href="#products">Products</a>
           <a href="#customize">Customize</a>
           <a href="#how">How it works</a>
-          <a href="#track">Track order</a>
           <a href="#contact">Contact</a>
         </nav>
         <a className="nav-cta" href="#customize"><ShoppingBag size={17} /> Create yours</a>
@@ -441,7 +440,7 @@ export default function Home() {
           <h2>Your order has been<br /><em>successfully placed.</em></h2>
           <p className="thank-you">Thank You.</p>
           <p>Order ID: <button onClick={() => copyText(orderId, "Order ID copied successfully!")}>{orderId} <Copy size={13} /></button></p>
-          <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><Link href="/track">Track my order</Link><a href="#top">Continue shopping</a></div>
+          <div className="confirmation-actions"><button onClick={downloadReceipt}>Download receipt</button><a href="#top">Continue shopping</a></div>
         </section>
       )}
 
@@ -456,15 +455,6 @@ export default function Home() {
             <article key={title}><span>0{index + 1}</span><Icon size={24} /><h3>{title}</h3><p>{text}</p></article>
           ))}
         </div>
-      </section>
-
-      <section className="track-section" id="track">
-        <div>
-          <span>Already placed an order?</span>
-          <h2>Track your <em>order.</em></h2>
-          <p>Enter your order ID and registered mobile number to see the latest status managed by The Pixel.</p>
-        </div>
-        <Link href="/track">Track your order <ArrowRight size={18} /></Link>
       </section>
 
       <section className="reviews-section" id="reviews">
