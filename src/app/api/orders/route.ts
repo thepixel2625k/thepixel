@@ -131,6 +131,7 @@ async function handlePost(request: Request) {
       buffer,
     })),
     deliveryMethod,
+    instructions,
     transactionRef
   );
   return NextResponse.json(
@@ -148,13 +149,10 @@ async function queueOrderEmails(
   quantity: number,
   attachments: GmailAttachment[],
   deliveryMethod: string,
+  instructions: string,
   transactionRef: string
 ) {
   const settings = getSettings();
-  const recipientSubjects: Array<[string, string, GmailAttachment[]]> = [
-    [customerEmail, "Order Confirmation | The Pixel", []],
-    [settings.businessEmail, "New Order | The Pixel", attachments],
-  ];
   const customerDetails = [
     `Customer name: ${customerName}`,
     `Email: ${customerEmail}`,
@@ -163,11 +161,26 @@ async function queueOrderEmails(
     `Quantity: ${quantity}`,
     `Photographs: ${attachments.length}`,
     `Delivery: ${deliveryMethod}`,
+    `Customization instructions: ${instructions || "Not provided"}`,
     `Payment reference: ${transactionRef || "Not submitted"}`,
   ].join("\n");
+  const recipientSubjects: Array<[string, string, GmailAttachment[], string]> = [
+    [
+      customerEmail,
+      "Order Confirmation | The Pixel",
+      [],
+      `Your order has been successfully placed.\n\nDetails provided:\n${customerDetails}`,
+    ],
+    [
+      settings.businessEmail,
+      "New Order | The Pixel",
+      attachments,
+      customerDetails,
+    ],
+  ];
   const emailStatuses: Array<{ recipient: string; status: string; error: string }> = [];
 
-  for (const [recipient, subject, emailAttachments] of recipientSubjects) {
+  for (const [recipient, subject, emailAttachments, emailText] of recipientSubjects) {
     let status = "Pending";
     let error = "";
     try {
@@ -177,7 +190,7 @@ async function queueOrderEmails(
           {
             to: recipient,
             subject,
-            text: customerDetails,
+            text: emailText,
             attachments: emailAttachments,
           }
         );
@@ -193,7 +206,7 @@ async function queueOrderEmails(
             from: `The Pixel <${settings.businessEmail}>`,
             to: [recipient],
             subject,
-            text: customerDetails,
+            text: emailText,
           }),
         });
         if (!response.ok) throw new Error(await response.text());
