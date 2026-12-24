@@ -152,11 +152,10 @@ async function queueOrderEmails(
 ) {
   const settings = getSettings();
   const recipientSubjects: Array<[string, string, GmailAttachment[]]> = [
-    [customerEmail, `Order Confirmation | The Pixel | ${orderId}`, []],
-    [settings.businessEmail, `New Order | The Pixel | ${orderId}`, attachments],
+    [customerEmail, "Order Confirmation | The Pixel", []],
+    [settings.businessEmail, "New Order | The Pixel", attachments],
   ];
   const customerDetails = [
-    `Order ID: ${orderId}`,
     `Customer name: ${customerName}`,
     `Email: ${customerEmail}`,
     `Phone: ${customerMobile}`,
